@@ -1,13 +1,20 @@
 
 import pandas as pd
+import numpy as np
 import joblib
 import json
 
 from pathlib import Path
 
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import (
+    train_test_split,
+    GridSearchCV,
+    StratifiedKFold
+)
+
 from sklearn.pipeline import Pipeline
 from sklearn.feature_extraction.text import TfidfVectorizer
+
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import LinearSVC
 
@@ -15,15 +22,16 @@ from sklearn.metrics import (
     accuracy_score,
     classification_report,
     confusion_matrix,
-    ConfusionMatrixDisplay
+    ConfusionMatrixDisplay,
+    f1_score
 )
 
 import matplotlib.pyplot as plt
 
 
-# ==========================================
+# ==================================================
 # 1. PROJECT PATHS
-# ==========================================
+# ==================================================
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -41,20 +49,33 @@ MODEL_DIR.mkdir(parents=True, exist_ok=True)
 REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
 
-# ==========================================
-# 2. LOAD DATASET
-# ==========================================
+# ==================================================
+# 2. LOAD AND PREPARE DATA
+# ==================================================
 
 print("\nLoading dataset...")
 
 df = pd.read_csv(DATA_PATH)
 
-df = df.dropna(subset=["abstract", "primary_category"])
+df = df.dropna(
+    subset=["title", "abstract", "primary_category"]
+).copy()
+
+df["title"] = df["title"].astype(str).str.strip()
 df["abstract"] = df["abstract"].astype(str).str.strip()
 
-df = df[df["abstract"] != ""]
+df = df[
+    (df["title"] != "")
+    & (df["abstract"] != "")
+].reset_index(drop=True)
 
-X = df["abstract"]
+# Two feature representations
+X_abstract = df["abstract"]
+
+X_combined = (
+    df["title"] + " " + df["abstract"]
+)
+
 y = df["primary_category"]
 
 print("Dataset shape:", df.shape)
@@ -62,78 +83,156 @@ print("\nCategory distribution:")
 print(y.value_counts())
 
 
-# ==========================================
+# ==================================================
 # 3. TRAIN / TEST SPLIT
-# ==========================================
+# ==================================================
 
 print("\nSplitting dataset...")
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X,
-    y,
+indices = np.arange(len(df))
+
+train_indices, test_indices = train_test_split(
+    indices,
     test_size=0.20,
     random_state=42,
     stratify=y
 )
 
-print("Training samples:", len(X_train))
-print("Testing samples:", len(X_test))
+y_train = y.iloc[train_indices]
+y_test = y.iloc[test_indices]
+
+print("Training samples:", len(train_indices))
+print("Testing samples:", len(test_indices))
 
 
-# ==========================================
-# 4. DEFINE MODELS
-# ==========================================
+# ==================================================
+# 4. DEFINE EXPERIMENTS
+# ==================================================
 
-models = {
-    "Logistic Regression": LogisticRegression(
-        max_iter=2000,
-        class_weight="balanced"
-    ),
-
-    "Linear SVM": LinearSVC(
-        class_weight="balanced",
-        random_state=42
-    )
+experiments = {
+    "Abstract Only": X_abstract,
+    "Title + Abstract": X_combined
 }
 
 
-# ==========================================
-# 5. TRAIN AND EVALUATE MODELS
-# ==========================================
+# ==================================================
+# 5. DEFINE PIPELINE AND SEARCH PARAMETERS
+# ==================================================
 
-results = {}
-trained_models = {}
+def create_pipeline():
 
-for model_name, classifier in models.items():
-
-    print("\n" + "=" * 50)
-    print("Training:", model_name)
-    print("=" * 50)
-
-    pipeline = Pipeline([
+    return Pipeline([
         (
             "tfidf",
             TfidfVectorizer(
                 lowercase=True,
                 stop_words="english",
-                max_features=20000,
-                ngram_range=(1, 2),
-                min_df=2,
                 sublinear_tf=True
             )
         ),
-        ("classifier", classifier)
+        (
+            "classifier",
+            LinearSVC()
+        )
     ])
 
-    pipeline.fit(X_train, y_train)
 
-    predictions = pipeline.predict(X_test)
+param_grid = [
+    {
+        "tfidf__max_features": [20000, 40000],
+        "tfidf__ngram_range": [(1, 1), (1, 2)],
+        "tfidf__min_df": [2],
+        "classifier": [LogisticRegression(
+            max_iter=3000,
+            class_weight="balanced"
+        )],
+        "classifier__C": [0.5, 1, 2]
+    },
+    {
+        "tfidf__max_features": [20000, 40000],
+        "tfidf__ngram_range": [(1, 1), (1, 2)],
+        "tfidf__min_df": [2],
+        "classifier": [LinearSVC(
+            class_weight="balanced",
+            random_state=42
+        )],
+        "classifier__C": [0.5, 1, 2]
+    }
+]
 
-    accuracy = accuracy_score(y_test, predictions)
 
-    print("\nAccuracy:", round(accuracy, 4))
+# ==================================================
+# 6. CROSS-VALIDATION CONFIGURATION
+# ==================================================
 
-    print("\nClassification Report:")
+cv = StratifiedKFold(
+    n_splits=5,
+    shuffle=True,
+    random_state=42
+)
+
+
+# ==================================================
+# 7. RUN EXPERIMENTS
+# ==================================================
+
+experiment_results = []
+trained_models = {}
+
+for experiment_name, X_data in experiments.items():
+
+    print("\n" + "=" * 60)
+    print("EXPERIMENT:", experiment_name)
+    print("=" * 60)
+
+    X_train = X_data.iloc[train_indices]
+    X_test = X_data.iloc[test_indices]
+
+    pipeline = create_pipeline()
+
+    grid_search = GridSearchCV(
+        estimator=pipeline,
+        param_grid=param_grid,
+        scoring="f1_macro",
+        cv=cv,
+        n_jobs=-1,
+        verbose=1,
+        refit=True
+    )
+
+    print("\nStarting hyperparameter tuning...")
+
+    grid_search.fit(X_train, y_train)
+
+    best_model = grid_search.best_estimator_
+
+    print("\nBest parameters:")
+    print(grid_search.best_params_)
+
+    print(
+        "\nBest cross-validation F1:",
+        round(grid_search.best_score_, 4)
+    )
+
+    # Evaluate on untouched test data
+    predictions = best_model.predict(X_test)
+
+    accuracy = accuracy_score(
+        y_test,
+        predictions
+    )
+
+    macro_f1 = f1_score(
+        y_test,
+        predictions,
+        average="macro"
+    )
+
+    print("\nTest accuracy:", round(accuracy, 4))
+    print("Test macro F1:", round(macro_f1, 4))
+
+    print("\nClassification report:")
+
     report = classification_report(
         y_test,
         predictions,
@@ -142,10 +241,29 @@ for model_name, classifier in models.items():
 
     print(report)
 
-    results[model_name] = accuracy
-    trained_models[model_name] = pipeline
+    # Identify classifier name
+    classifier_name = type(
+        best_model.named_steps["classifier"]
+    ).__name__
 
-    # Save classification report
+    experiment_results.append({
+        "Experiment": experiment_name,
+        "Classifier": classifier_name,
+        "CV Macro F1": grid_search.best_score_,
+        "Test Accuracy": accuracy,
+        "Test Macro F1": macro_f1
+    })
+
+    trained_models[experiment_name] = {
+        "model": best_model,
+        "predictions": predictions,
+        "best_params": grid_search.best_params_,
+        "cv_score": grid_search.best_score_,
+        "accuracy": accuracy,
+        "macro_f1": macro_f1
+    }
+
+    # Save detailed report
     report_dict = classification_report(
         y_test,
         predictions,
@@ -153,107 +271,99 @@ for model_name, classifier in models.items():
         zero_division=0
     )
 
+    report_filename = (
+        experiment_name.lower()
+        .replace(" ", "_")
+        .replace("+", "plus")
+        + "_report.json"
+    )
+
     with open(
-        REPORT_DIR / f"{model_name.lower().replace(' ', '_')}_report.json",
+        REPORT_DIR / report_filename,
         "w",
         encoding="utf-8"
     ) as file:
+
         json.dump(report_dict, file, indent=4)
 
 
-# ==========================================
-# 6. COMPARE MODEL PERFORMANCE
-# ==========================================
+# ==================================================
+# 8. COMPARE EXPERIMENTS
+# ==================================================
 
-print("\n" + "=" * 50)
-print("MODEL COMPARISON")
-print("=" * 50)
+print("\n" + "=" * 60)
+print("EXPERIMENT COMPARISON")
+print("=" * 60)
 
-for name, accuracy in results.items():
-    print(f"{name}: {accuracy:.4f}")
+comparison = pd.DataFrame(experiment_results)
 
-best_model_name = max(results, key=results.get)
-best_model = trained_models[best_model_name]
+comparison = comparison.sort_values(
+    by="CV Macro F1",
+    ascending=False
+)
 
-print("\nBest model:", best_model_name)
+print(comparison.to_string(index=False))
+
+comparison.to_csv(
+    REPORT_DIR / "optimized_model_comparison.csv",
+    index=False
+)
 
 
-# ==========================================
-# 7. SAVE BEST MODEL
-# ==========================================
+# ==================================================
+# 9. SELECT FINAL MODEL
+# ==================================================
+
+# Select using cross-validation performance,
+# not test-set accuracy.
+
+best_experiment = max(
+    trained_models,
+    key=lambda name: trained_models[name]["cv_score"]
+)
+
+best_result = trained_models[best_experiment]
+
+best_model = best_result["model"]
+best_predictions = best_result["predictions"]
+
+print("\n" + "=" * 60)
+print("FINAL MODEL SELECTION")
+print("=" * 60)
+
+print("Selected experiment:", best_experiment)
+
+print(
+    "Cross-validation macro F1:",
+    round(best_result["cv_score"], 4)
+)
+
+print(
+    "Final test accuracy:",
+    round(best_result["accuracy"], 4)
+)
+
+print(
+    "Final test macro F1:",
+    round(best_result["macro_f1"], 4)
+)
+
+
+# ==================================================
+# 10. SAVE FINAL MODEL
+# ==================================================
 
 model_path = MODEL_DIR / "best_research_classifier.pkl"
 
 joblib.dump(best_model, model_path)
 
-print("\nBest model saved to:", model_path)
+print("\nFinal model saved:")
+print(model_path)
 
 
-# ==========================================
-# 8. GENERATE CONFUSION MATRIX
-# ==========================================
-
-best_predictions = best_model.predict(X_test)
-
-
-# ==========================================
-# ERROR ANALYSIS - DETAILED
-# ==========================================
-
-error_analysis = pd.DataFrame({
-    "paper_id": df.loc[X_test.index, "paper_id"].values,
-    "title": df.loc[X_test.index, "title"].values,
-    "abstract": X_test.values,
-    "actual_category": y_test.values,
-    "predicted_category": best_predictions
-})
-
-errors = error_analysis[
-    error_analysis["actual_category"]
-    != error_analysis["predicted_category"]
-].copy()
-
-# Save all errors
-errors.to_csv(
-    REPORT_DIR / "misclassified_papers.csv",
-    index=False,
-    encoding="utf-8"
-)
-
-print("\n--- ERROR ANALYSIS ---")
-print("Total incorrect predictions:", len(errors))
-
-# Most common error pairs
-error_pairs = (
-    errors.groupby(
-        ["actual_category", "predicted_category"]
-    )
-    .size()
-    .sort_values(ascending=False)
-)
-
-print("\nMost common classification mistakes:")
-print(error_pairs.head(15))
-
-# Inspect examples of the most common mistake
-print("\n--- EXAMPLE MISCLASSIFIED PAPERS ---")
-
-for (actual, predicted), count in error_pairs.head(3).items():
-
-    print(f"\nActual: {actual} | Predicted: {predicted}")
-    print("Number of errors:", count)
-
-    examples = errors[
-        (errors["actual_category"] == actual)
-        & (errors["predicted_category"] == predicted)
-    ].head(3)
-
-    for _, row in examples.iterrows():
-        print("\nTitle:", row["title"])
-        print("Abstract:", row["abstract"][:400], "...")
-
-print("\nSaved detailed errors to:")
-print(REPORT_DIR / "misclassified_papers.csv")
+# ==================================================
+# 11. GENERATE CONFUSION MATRIX
+# ==================================================
 
 labels = sorted(y.unique())
 
@@ -277,49 +387,111 @@ disp.plot(
     colorbar=False
 )
 
-plt.title(f"Confusion Matrix - {best_model_name}")
+plt.title(
+    f"Confusion Matrix - {best_experiment}"
+)
+
 plt.tight_layout()
 
-confusion_path = REPORT_DIR / "confusion_matrix.png"
+plt.savefig(
+    REPORT_DIR / "optimized_confusion_matrix.png",
+    dpi=300
+)
 
-plt.savefig(confusion_path, dpi=300)
 plt.close()
 
-print("Confusion matrix saved to:", confusion_path)
 
+# ==================================================
+# 12. ERROR ANALYSIS
+# ==================================================
 
-# ==========================================
-# 9. SAVE MODEL COMPARISON
-# ==========================================
+final_errors = pd.DataFrame({
+    "paper_id": df.iloc[test_indices]["paper_id"].values,
+    "title": df.iloc[test_indices]["title"].values,
+    "abstract": df.iloc[test_indices]["abstract"].values,
+    "actual_category": y_test.values,
+    "predicted_category": best_predictions
+})
 
-comparison = pd.DataFrame(
-    list(results.items()),
-    columns=["Model", "Accuracy"]
+final_errors = final_errors[
+    final_errors["actual_category"]
+    != final_errors["predicted_category"]
+].copy()
+
+final_errors.to_csv(
+    REPORT_DIR / "optimized_misclassified_papers.csv",
+    index=False,
+    encoding="utf-8"
 )
 
-comparison = comparison.sort_values(
-    by="Accuracy",
-    ascending=False
+print("\nIncorrect predictions:", len(final_errors))
+
+print("\nMost common classification mistakes:")
+
+print(
+    final_errors.groupby(
+        ["actual_category", "predicted_category"]
+    )
+    .size()
+    .sort_values(ascending=False)
+    .head(15)
 )
 
-comparison.to_csv(
-    REPORT_DIR / "model_comparison.csv",
-    index=False
+
+# ==================================================
+# 13. SAVE MODEL METADATA
+# ==================================================
+
+metadata = {
+    "experiment": best_experiment,
+    "classifier": type(
+        best_model.named_steps["classifier"]
+    ).__name__,
+    "cross_validation_macro_f1": float(
+        best_result["cv_score"]
+    ),
+    "test_accuracy": float(
+        best_result["accuracy"]
+    ),
+    "test_macro_f1": float(
+        best_result["macro_f1"]
+    ),
+    "categories": labels,
+    "best_parameters": {
+        key: str(value)
+        for key, value in best_result["best_params"].items()
+    }
+}
+
+with open(
+    MODEL_DIR / "model_metadata.json",
+    "w",
+    encoding="utf-8"
+) as file:
+
+    json.dump(metadata, file, indent=4)
+
+
+# ==================================================
+# 14. FINAL SUMMARY
+# ==================================================
+
+print("\n" + "=" * 60)
+print("OPTIMIZATION COMPLETED")
+print("=" * 60)
+
+print("\nBest experiment:", best_experiment)
+
+print(
+    "Final accuracy:",
+    round(best_result["accuracy"], 4)
 )
 
-print("\nModel comparison:")
-print(comparison.to_string(index=False))
+print("\nGenerated files:")
+print("- models/best_research_classifier.pkl")
+print("- models/model_metadata.json")
+print("- reports/optimized_model_comparison.csv")
+print("- reports/optimized_confusion_matrix.png")
+print("- reports/optimized_misclassified_papers.csv")
 
-
-# ==========================================
-# 10. FINAL SUMMARY
-# ==========================================
-
-print("\n" + "=" * 50)
-print("TRAINING COMPLETED")
-print("=" * 50)
-
-print("Best model:", best_model_name)
-print("Best accuracy:", round(results[best_model_name], 4))
-print("Saved model:", model_path)
-print("Reports directory:", REPORT_DIR)
+print("\nTraining and evaluation completed successfully!")
