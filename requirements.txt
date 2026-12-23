@@ -9,3 +9,4 @@ streamlit
 sentence-transformers
 numpy
 pytest
+pymupdf

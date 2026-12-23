@@ -19,8 +19,12 @@ import numpy as np
 from src.search.lexical_search import LexicalSearchEngine
 
 from src.search.hybrid_search import HybridSearchEngine
-
-
+from views.research_assistant import (
+    render as _render_view_research_assistant
+)
+from views.pdf_assistant import (
+    render as _render_view_pdf_assistant
+)
 
 import time
 
@@ -283,27 +287,6 @@ def load_model():
     return model, metadata
 
 
-
-
-
-#@st.cache_data
-
-#def load_dataset():
-
-
-
-   # if not DATA_PATH.exists():
-
-   #     raise FileNotFoundError(
-
-    #        f"Dataset not found: {DATA_PATH}"
-
-     #   )
-
-
-
-   # return pd.read_csv(DATA_PATH)
-
 @st.cache_data
 
 def load_dataset():
@@ -454,23 +437,16 @@ page = st.sidebar.radio(
     "Navigation",
 
     [
-
         "Dashboard",
-
         "Paper Classification",
-
         "Explore Papers",
-
         "AI Semantic Search",
-
         "Paper Recommendations",
-
         "Hybrid Search",
-
         "Live Research Updates",
-
+        "AI Research Assistant",
+        "PDF Research Assistant",
         "About the Project"
-
     ],
 
     key="navigation"
@@ -558,3 +534,11 @@ elif page == 'Live Research Updates':
     _render_view_live_updates(LIVE_DIR, df, get_catalog_directory, json, pd, run_update, st)
 elif page == 'About the Project':
     _render_view_about(CATEGORY_NAMES, metadata, st)
+elif page == "AI Research Assistant":
+    _render_view_research_assistant(
+        load_hybrid_engine
+    )
+elif page == "PDF Research Assistant":
+    _render_view_pdf_assistant(
+        load_search_engine
+    )
