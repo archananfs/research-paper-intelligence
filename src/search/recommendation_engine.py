@@ -2,21 +2,32 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from src.shared.catalog import get_embedding_directory
+
 
 
 # Project paths
 BASE_DIR = Path(__file__).resolve().parents[1]
 
-EMBEDDING_DIR = BASE_DIR / "data" / "embeddings"
+# EMBEDDING_DIR = BASE_DIR / "data" / "embeddings"
 
-EMBEDDING_PATH = EMBEDDING_DIR / "paper_embeddings.npy"
+#EMBEDDING_PATH = EMBEDDING_DIR / "paper_embeddings.npy"
 
-PAPER_PATH = EMBEDDING_DIR / "paper_metadata.csv"
+# PAPER_PATH = EMBEDDING_DIR / "paper_metadata.csv"
 
 
 class RecommendationEngine:
 
     def __init__(self):
+        embedding_dir = get_embedding_directory()
+
+        EMBEDDING_PATH = (
+                embedding_dir / "paper_embeddings.npy"
+        )
+
+        PAPER_PATH = (
+                embedding_dir / "paper_metadata.csv"
+        )
 
         # Check whether required files exist
         if not EMBEDDING_PATH.exists():

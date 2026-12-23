@@ -5,20 +5,34 @@ import numpy as np
 import pandas as pd
 
 from scipy.sparse import load_npz
+from src.shared.catalog import get_tfidf_directory
 
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 
-TFIDF_DIR = BASE_DIR / "data" / "tfidf"
+#TFIDF_DIR = BASE_DIR / "data" / "tfidf"
 
-VECTORIZER_PATH = TFIDF_DIR / "tfidf_vectorizer.pkl"
-MATRIX_PATH = TFIDF_DIR / "tfidf_matrix.npz"
-METADATA_PATH = TFIDF_DIR / "paper_metadata.csv"
+#VECTORIZER_PATH = TFIDF_DIR / "tfidf_vectorizer.pkl"
+#MATRIX_PATH = TFIDF_DIR / "tfidf_matrix.npz"
+#METADATA_PATH = TFIDF_DIR / "paper_metadata.csv"
 
 
 class LexicalSearchEngine:
 
     def __init__(self):
+        tfidf_dir = get_tfidf_directory()
+
+        VECTORIZER_PATH = (
+                tfidf_dir / "tfidf_vectorizer.pkl"
+        )
+
+        MATRIX_PATH = (
+                tfidf_dir / "tfidf_matrix.npz"
+        )
+
+        METADATA_PATH = (
+                tfidf_dir / "paper_metadata.csv"
+        )
 
         required_files = [
             VECTORIZER_PATH,

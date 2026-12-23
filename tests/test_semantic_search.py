@@ -1,7 +1,7 @@
 import pytest
 import numpy as np
 
-from src.semantic_search import SemanticSearchEngine
+from src.search.semantic_search import SemanticSearchEngine
 
 @pytest.fixture(scope="module")
 def engine():

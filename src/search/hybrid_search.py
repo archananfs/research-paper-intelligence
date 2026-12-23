@@ -1,7 +1,7 @@
 import numpy as np
 
-from src.lexical_search import LexicalSearchEngine
-from src.semantic_search import SemanticSearchEngine
+from src.search.lexical_search import LexicalSearchEngine
+from src.search.semantic_search import SemanticSearchEngine
 
 
 class HybridSearchEngine:

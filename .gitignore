@@ -1,0 +1,37 @@
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.vscode/
+data/raw/*
+data/processed/*
+models/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!models/.gitkeep
+# Generated embeddings
+data/embeddings/
+
+# Python cache
+__pycache__/
+.pytest_cache/
+
+# Virtual envirnoments
+.venv/
+venv/
+# Generated TF-IDF artifacts
+data/tfidf/
+
+# Generated semantic embeddings
+data/embeddings/
+
+# Automatically generated research collections
+data/live/
+
+# Update logs
+logs/
+
+reports/
+.idea/

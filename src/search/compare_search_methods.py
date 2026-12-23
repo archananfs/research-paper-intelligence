@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.hybrid_search import HybridSearchEngine
+from src.search.hybrid_search import HybridSearchEngine
 
 
 BASE_DIR = Path(__file__).resolve().parents[1]

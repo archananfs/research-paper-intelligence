@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from src.recommendation_engine import RecommendationEngine
+from src.search.recommendation_engine import RecommendationEngine
 
 
 @pytest.fixture(scope="module")

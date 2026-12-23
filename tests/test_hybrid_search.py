@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from src.hybrid_search import HybridSearchEngine
+from src.search.hybrid_search import HybridSearchEngine
 
 
 @pytest.fixture(scope="module")
