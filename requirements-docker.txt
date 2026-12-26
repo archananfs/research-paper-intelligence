@@ -1,0 +1,42 @@
+# Data processing
+numpy
+pandas
+scipy
+
+# Machine learning
+scikit-learn
+joblib
+
+# Natural language processing
+sentence-transformers
+transformers
+huggingface-hub
+
+# Visualization
+matplotlib
+seaborn
+plotly
+
+# Web application
+streamlit
+
+# REST API
+fastapi
+uvicorn[standard]
+python-multipart
+httpx
+
+# Research paper collection
+arxiv
+requests
+feedparser
+
+# PDF processing
+PyMuPDF
+
+# Configuration
+python-dotenv
+PyYAML
+
+# Utilities
+tqdm

@@ -10,3 +10,7 @@ sentence-transformers
 numpy
 pytest
 pymupdf
+fastapi
+uvicorn
+python-multipart
+httpx

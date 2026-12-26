@@ -15,7 +15,9 @@ import sys
 from pathlib import Path
 
 import numpy as np
-
+from views.literature_review import (
+    render as _render_view_literature_review
+)
 from src.search.lexical_search import LexicalSearchEngine
 
 from src.search.hybrid_search import HybridSearchEngine
@@ -31,7 +33,9 @@ import time
 import plotly.express as px
 
 from src.pipeline.update_pipeline import run_update
-
+from views.paper_comparison import (
+    render as _render_view_paper_comparison
+)
 
 
 from src.shared.catalog import (
@@ -446,6 +450,8 @@ page = st.sidebar.radio(
         "Live Research Updates",
         "AI Research Assistant",
         "PDF Research Assistant",
+        "Paper Comparison",
+        "Literature Review",
         "About the Project"
     ],
 
@@ -540,5 +546,15 @@ elif page == "AI Research Assistant":
     )
 elif page == "PDF Research Assistant":
     _render_view_pdf_assistant(
+        load_search_engine
+    )
+elif page == "Paper Comparison":
+
+    _render_view_paper_comparison(
+        load_search_engine
+    )
+elif page == "Literature Review":
+
+    _render_view_literature_review(
         load_search_engine
     )

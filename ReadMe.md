@@ -1,14 +1,20 @@
 # Research Paper Intelligence
 
-**Find related arXiv papers, compare search methods and ask questions about the evidence in their abstracts.** This local Streamlit app combines a five-category classifier, hybrid retrieval and a research assistant powered by Ollama.
+**Discover arXiv papers, compare uploaded PDFs and trace generated answers back to the evidence.** The Streamlit interface and FastAPI backend share Python modules for classification, retrieval and local generation with Ollama.
 
-[Quick start](#quick-start) · [Architecture](#system-architecture) · [Results](#classification-results) · [Evaluation](#retrieval-evaluation) · [Research assistant](#local-research-assistant) · [Roadmap](#roadmap)
+[Quick start](#quick-start) · [Docker](#docker-on-windows) · [PyCharm preview](#view-charts-in-pycharm) · [API guide](#fastapi-backend) · [PDF tools](#pdf-research-tools) · [Architecture](#system-architecture) · [Results](#classification-results) · [Evaluation](#retrieval-evaluation) · [Research assistant](#local-research-assistant) · [Roadmap](#roadmap)
 
 | Training snapshot | Search representation | Best baseline accuracy | Assistant evidence |
 | --- | --- | --- | --- |
-| 1,500 papers · 5 categories | TF-IDF + 384-dimensional embeddings | 72.33% · 217 of 300 | Titles and abstracts |
+| 1,500 papers · 5 categories | TF-IDF + 384-dimensional embeddings | 72.33% · 217 of 300 | Abstracts or uploaded PDFs |
 
-> **Version 1 · Milestone 10** covers computer science research. Full-text PDF analysis is the next milestone. Physics, optics and photonics are planned for Version 2.
+> **Version 1 · Milestone 11** includes the local REST API. Docker packaging is next. Physics, optics and photonics are planned for Version 2.
+
+## View charts in PyCharm
+
+Open this file and select **Editor and Preview** or **Preview** in the upper-right corner. The two classification charts below use ordinary Markdown and work offline.
+
+For the five architecture and workflow diagrams, press **Ctrl+Alt+S**, open **Plugins → Marketplace**, search for **Mermaid** and install it. Restart PyCharm if prompted and reopen the preview. If the preview controls are missing, check that the bundled **Markdown** plugin is enabled. See [JetBrains Markdown help](https://www.jetbrains.com/help/pycharm/markdown.html).
 
 ## A research workflow
 
@@ -69,7 +75,113 @@ python -m streamlit run app/app.py
 
 Build embeddings first. The TF-IDF generator reads the corresponding paper metadata so that row positions refer to the same paper in both indexes. For an existing live collection use the [update pipeline](#live-updates) instead of rebuilding individual files.
 
+## FastAPI backend
+
+Run the API from the project root using the PyCharm interpreter. Keep `research_api.py` and `test_research_api.py` beside `src/` and `app/`. If the additional packages are missing from `requirements.txt`, install them in the same environment.
+
+```powershell
+python -m pip install fastapi uvicorn python-multipart httpx pymupdf
+python -m uvicorn research_api:app --reload
+```
+
+Open [Swagger UI](http://127.0.0.1:8000/docs) to send requests, [ReDoc](http://127.0.0.1:8000/redoc) to read the schema or [health](http://127.0.0.1:8000/health) to check the process. Use a second terminal for Streamlit on port 8501. Both processes can load their own models, so running both can increase memory use.
+
+```mermaid
+flowchart TD
+    Browser["Browser"] --> UI["Streamlit · 8501"]
+    Client["Swagger or Python client"] --> API["FastAPI · 8000"]
+    UI --> Core["Shared Python modules"]
+    API --> Core
+    Core --> C["Classifier and search indexes"]
+    Core --> D["PDF extraction and retrieval"]
+    Core --> L["Ollama · 11434"]
+    style API fill:#ccfbf1,stroke:#0d9488,color:#134e4a
+    style UI fill:#dbeafe,stroke:#2563eb,color:#172554
+    style Core fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+```
+
+### Why GET / returns 404
+
+If the terminal says `Application startup complete` followed by `GET / HTTP/1.1 404 Not Found`, the server received the request. The original API defines eight routes and leaves the root URL unmapped. Use [the interactive docs](http://127.0.0.1:8000/docs) directly. For a landing page, optionally add this handler in `research_api.py` after the `app = FastAPI(...)` declaration.
+
+```python
+@app.get("/", tags=["Home"])
+def root():
+    return {
+        "application": app.title,
+        "version": app.version,
+        "status": "Running",
+        "documentation": "/docs",
+        "health": "/health",
+        "endpoints": [
+            "/papers", "/classify", "/search", "/recommend",
+            "/ask", "/compare", "/literature-review"
+        ],
+    }
+```
+
+Save the file and let Uvicorn reload. [The root URL](http://127.0.0.1:8000/) should then show JSON. If the health URL also returns 404, confirm the terminal is running `research_api:app` on port 8000 and check the paths listed in Swagger.
+
+### Endpoint reference
+
+| Method and route | Input | What to check |
+| --- | --- | --- |
+| `GET /health` | None | Returns `{"status":"ok"}`. Checks the process only. |
+| `GET /papers` | Optional `category`, `offset`, `limit` (1–100) | The total counts all matching papers before pagination. |
+| `POST /classify` | JSON with `abstract` and optional `title` | Include both for a title-plus-abstract classifier. |
+| `POST /search` | JSON with `query`, optional `method`, `category`, `top_k` (1–50), `alpha` (0–1) | Choose `lexical`, `semantic` or `hybrid`. Omit category to search all fields. |
+| `POST /recommend` | JSON with full `paper_id`, optional `same_category` and `top_k` (1–30) | Copy the exact ID returned by `/papers`. An unknown ID returns 404. |
+| `POST /ask` | JSON with `question`, optional `mode`, `category`, `alpha`, `top_k` (1–10) | Uses arXiv abstracts. Each question is independent. |
+| `POST /compare` | Multipart `files` (2–4 PDFs), optional `summarize` | Default is evidence only. Set `summarize=true` to request Ollama findings. |
+| `POST /literature-review` | Multipart `files` (2–5 PDFs) and `topic` | Inspect the status, quotations, source pages and Markdown draft. |
+
+Upload distinct, unlocked PDFs with selectable text. Each API request accepts up to 30 MiB of PDF data in total. Streamlit uploads stay in their own session. Attach the files again for API requests.
+
+### First API checks
+
+1. Run the nine API tests with the server stopped or in another terminal. They use generated PDFs and simulated model responses.
+2. While the server is running, check health, read one paper and run hybrid search with your local indexes.
+
+```powershell
+python -m unittest test_research_api -v
+$base = "http://127.0.0.1:8000"
+Invoke-RestMethod "$base/health"
+$sample = Invoke-RestMethod "$base/papers?category=cs.RO&limit=1"
+$sample.papers | Select-Object paper_id, title
+$body = @{query="robot navigation"; method="hybrid"; top_k=5; alpha=0.8} | ConvertTo-Json
+$hits = Invoke-RestMethod "$base/search" -Method Post -ContentType "application/json" -Body $body
+$hits.results | Select-Object title, primary_category, ranking_score
+```
+
+3. In Swagger, expand **POST /ask**, select **Try it out**, paste the example and select **Execute**. If your installed chat model differs, run `ollama list` and set `$env:OLLAMA_MODEL` to its exact name before starting Uvicorn.
+
+```json
+{
+  "question": "How do robots navigate unfamiliar indoor environments?",
+  "category": "cs.RO",
+  "top_k": 5
+}
+```
+
+4. Verify one answer against its cited abstracts. Then try two PDFs with `/compare` before using the same pair with `/literature-review`. A `no_validated_draft` result means the evidence or generated sections failed the checks. Inspect the excerpts before changing the question.
+
+## PDF research tools
+
+In **PDF Research Assistant**, upload the papers together and choose **Index PDFs**. PyMuPDF extracts selectable text. Overlapping passages retain their one-based PDF page positions. Scanned pages may need OCR, and complex tables and equations can lose formatting.
+
+- **PDF Research Assistant** retrieves passages for a question and lets you inspect the text behind the numbered references.
+- **Paper Comparison** retrieves evidence independently for each document. Compare objectives, methods, data, evaluation, results and limitations. Download a CSV with the findings and passages.
+- **Literature Review** retrieves up to four passages per paper. The app checks quotations against extracted text and requires matching evidence from at least two papers before synthesis. Download the draft and supporting excerpts as Markdown.
+
+Keep the same browser session when moving between these pages. An exact quotation match verifies the wording. A reader still needs to check whether the interpretation follows from the source.
+
 ## System architecture
+
+| Path | Inputs and processing | Result |
+| --- | --- | --- |
+| Classification | Fixed arXiv snapshot → train Linear SVM | Primary category prediction |
+| Discovery | Initial papers and updates → TF-IDF and MiniLM → hybrid ranking | Ranked results and evidence for the assistant |
+| Recommendations | MiniLM embeddings → similarity ranking | Related papers |
 
 The initial collection serves two purposes. A fixed snapshot supports classifier experiments. A separate, growing collection powers discovery and question answering.
 
@@ -103,6 +215,7 @@ flowchart TD
 
 | Package | Responsibility |
 | --- | --- |
+| `research_api.py` and `test_research_api.py` | API requests, validation and endpoint tests |
 | `app/app.py` and `app/views/` | Navigation, shared resources and individual Streamlit pages |
 | `src/collection/` and `src/validation/` | Collect metadata and verify labels, IDs and text |
 | `src/classification/` | Train and save the primary-category classifier |
@@ -138,13 +251,15 @@ The SVM classified **one additional paper** correctly. The per-category scores s
 
 ### Which fields were easiest to classify?
 
-```mermaid
-xychart-beta
-    title "Linear SVM • F1 by primary category"
-    x-axis ["AI", "Language", "ML", "Vision", "Robotics"]
-    y-axis "F1 (%)" 0 --> 100
-    bar [58, 66, 69, 82, 86]
-```
+**Linear SVM · F1 by primary category**
+
+| Primary category | SVM F1 | 0–100% |
+| --- | ---: | --- |
+| Robotics | **86%** | `█████████████████▎` |
+| Computer vision | **82%** | `████████████████▍` |
+| Machine learning | **69%** | `█████████████▊` |
+| Computation and language | **66%** | `█████████████▎` |
+| Artificial intelligence | **58%** | `███████████▋` |
 
 Each category contributed 60 test papers. Precision and recall below are for the SVM. Both F1 columns use the rounded scores from the original reports.
 
@@ -158,14 +273,14 @@ Each category contributed 60 test papers. Precision and recall below are for the
 
 ### Where did the SVM make mistakes?
 
-```mermaid
-pie showData
-    title Category pairs behind 83 incorrect predictions
-    "AI and Language" : 24
-    "Language and ML" : 15
-    "AI and ML" : 10
-    "All other pairs" : 34
-```
+**83 incorrect predictions · Both directions combined**
+
+| Category pair | Errors | 0–40 errors |
+| --- | ---: | --- |
+| AI ↔ Language | **24** | `████████████` |
+| Language ↔ ML | **15** | `███████▌` |
+| AI ↔ ML | **10** | `█████` |
+| All other pairs combined | **34** | `█████████████████` |
 
 The chart counts both directions for each pair. The model assigned 13 AI papers to Language and 11 Language papers to AI. Together, those **24 errors accounted for 29% of all mistakes**. A useful next experiment is to check whether the predicted category appears among each paper’s secondary labels.
 
@@ -262,6 +377,8 @@ sequenceDiagram
     R-->>U: Answer, sources, warnings and timings
 ```
 
+The assistant retrieves ranked abstracts, numbers the sources that fit the context window and sends them to Ollama. It checks the returned citations against those source IDs before displaying an answer and any warnings.
+
 ### Connect Ollama
 
 Install [Ollama for Windows](https://ollama.com/download/windows), open Ollama and check the available models. The command-line example uses Llama 3.2 3B. Skip the download if it is already installed.
@@ -300,12 +417,107 @@ Retrieval integration tests require the generated indexes and embedding model. T
 - [Sentence Transformers · all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
 - [Ollama · Llama 3.2](https://ollama.com/library/llama3.2)
 
+## Docker on Windows
+
+### Check Docker Desktop
+
+Start Docker Desktop from the Windows Start menu. If PyCharm was open during installation, exit it completely and reopen it. Run these checks in a new PowerShell terminal. They work before the project has a Compose file.
+
+```powershell
+docker --version
+docker compose version
+docker version
+docker run --rm hello-world
+```
+
+The first two commands check the Docker CLI and Compose. Look for both **Client** and **Server** in the third command. The last command downloads a small test image on first use and should print **Hello from Docker!**.
+
+### If PowerShell cannot find docker
+
+Try `docker --version` in a fresh Windows PowerShell window outside PyCharm. If that works, restart PyCharm. If both terminals fail, check the two default Docker Desktop locations.
+
+```powershell
+$folders = @(
+    "$env:ProgramFiles\Docker\Docker\resources\bin"
+    "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin"
+)
+$bin = $folders | Where-Object { Test-Path (Join-Path $_ 'docker.exe') } | Select-Object -First 1
+if ($bin) {
+    Write-Output "Docker CLI folder: $bin"
+    $env:Path = "$bin;$env:Path"
+    docker --version
+} else {
+    Write-Output "Check the Docker Desktop installation folder for docker.exe."
+}
+```
+
+This changes PATH only in the current terminal. If it works, search Windows for **Edit environment variables for your account**. Under **User variables → Path → Edit → New**, add the printed directory without `docker.exe`. Keep existing entries and restart PyCharm. If neither folder contains the executable, check for a custom installation or finish [installing Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/).
+
+If the CLI prints a version but cannot reach the server, wait for Docker Desktop to finish starting and retry `docker version`.
+
+### Run the project with Compose
+
+**Milestone 12 prerequisite.** Use this section once the project has a Compose file defining Streamlit and FastAPI, with access to the saved models and indexes. Until then, use [Quick start](#quick-start) and [FastAPI backend](#fastapi-backend). Installing Docker Desktop alone does not create these project files or train the classifier.
+
+From the project root, check the configuration and list the services.
+
+```powershell
+docker compose config --quiet
+docker compose config --services
+```
+
+If Docker reports **no configuration file provided**, check the working directory for `compose.yaml`, `compose.yml`, `docker-compose.yaml` or `docker-compose.yml`. If none exists, continue with the local Python setup.
+
+After validation succeeds, build the images and start the services in the background.
+
+```powershell
+docker compose up --build -d
+docker compose ps
+docker compose logs --tail 50
+```
+
+Check the published ports in `docker compose ps`. With the planned port mappings, open [Streamlit](http://127.0.0.1:8501) and [FastAPI docs](http://127.0.0.1:8000/docs). Test the API from PowerShell with `Invoke-RestMethod http://127.0.0.1:8000/health`.
+
+| Task | PowerShell command |
+| --- | --- |
+| Start again with existing images | `docker compose up -d` |
+| Rebuild after changing dependencies or code copied into the image | `docker compose up --build -d` |
+| Follow logs until Ctrl+C | `docker compose logs -f` |
+| Stop containers and keep them for later | `docker compose stop` |
+| Remove project containers and networks | `docker compose down` |
+
+### Container configuration
+
+- Publish the development services only on the host loopback interface using `127.0.0.1:8501:8501` and `127.0.0.1:8000:8000`. Inside the containers, bind the servers to `0.0.0.0`.
+- Mount the data, model and encoder cache directories so generated files survive container replacement. Make the encoder cache available before enabling local-only loading.
+- Both services call Python modules directly. For Ollama running on Windows, make the base URL configurable in `src/rag/ollama_client.py` and check connectivity from both containers to `http://host.docker.internal:11434`. Inside a container, `localhost` points to that container. The existing `OLLAMA_MODEL` setting selects the model only.
+
+[Docker Compose command reference](https://docs.docker.com/reference/cli/docker/compose/)
+
 ## Roadmap
 
 | Stage | Planned work |
 | --- | --- |
-| **Next · Milestone 10.1** | Extract selectable text from uploaded PDFs, index overlapping passages and cite the source page. |
-| **Version 1 · Research tools** | Compare selected papers side by side and extend the abstract-based literature review to full documents. |
-| **Version 1 · Release** | Validate claims against source text, expose retrieval through FastAPI, package with Docker and automate tests in GitHub Actions. |
+| **Next · Milestone 12** | Build a shared Python image for separate Streamlit and FastAPI services. Mount the data, model and embedding cache directories. Configure the Ollama address for containers. |
+| **Milestone 13** | Run automated API tests in GitHub Actions and separate model-dependent integration checks. |
+| **Milestone 14** | Refine the Streamlit interface. |
+| **Milestone 14.1** | [Automate setup and startup](#milestone-141-automated-setup-and-startup) so a new user can launch the whole app with two commands and return with one. |
+| **Milestone 15** | Verify a clean installation and publish the Version 1 release. |
 | **Version 2 · Physics, optics and photonics** | Add domain selection, beginning with optics, atomic physics and quantum physics. Evaluate scientific embeddings and extend the five-class classifier with new labelled data. |
 | **Version 2 · Experimental comparison** | Compare wavelengths, pulse durations and materials across papers while keeping the original units and source pages. |
+
+### Milestone 14.1 Automated setup and startup
+
+**Planned commands.** Until this milestone ships, follow the [current setup instructions](#first-time-setup). The goal is to run both services from one PyCharm terminal after installing the documented prerequisites.
+
+| When | Proposed command | What it will do |
+| --- | --- | --- |
+| First use or repair | `python manage.py setup` | Check dependencies, collect and validate arXiv papers, train the classifier, cache the embedding model, generate paper embeddings and build the TF-IDF index. Skip valid outputs and resume interrupted work. |
+| Every launch | `python manage.py start` | Check the active collection, classifier and search indexes, start FastAPI and Streamlit together, and print both local URLs once ready. Report whether Ollama is available for AI features. |
+
+**Release checks**
+
+- A clean checkout reaches a working search result with the two commands above. No individual collection, training or indexing scripts are needed.
+- A second launch reuses saved files without fetching papers, retraining or rebuilding indexes. Scheduled collection updates remain independent.
+- If an index is missing or its paper IDs are out of order, startup identifies the issue and points to the setup command. Repair preserves the original training snapshot and the last working collection.
+- Ctrl+C stops both services started by the launcher. An unavailable Ollama service leaves browsing and search usable.

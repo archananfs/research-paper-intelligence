@@ -1,0 +1,50 @@
+# Python environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# IDE configuration
+.idea/
+.vscode/
+
+# Git
+.git/
+.github/
+.gitignore
+
+# Research datasets and generated artifacts
+data/
+models/
+reports/
+logs/
+
+# Development files
+notebooks/
+*.ipynb
+.ipynb_checkpoints/
+
+# Local configuration and secrets
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+*.tmp
+*.log
+*.bak
+
+# Local model caches
+.cache/
+.ollama/

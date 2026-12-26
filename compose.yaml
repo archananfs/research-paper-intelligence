@@ -1,0 +1,66 @@
+name: research-paper-intelligence
+x-common: &common
+  image: research-paper-intelligence:local
+  environment:
+    OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
+    OLLAMA_MODEL: "${OLLAMA_MODEL:-llama3.2:3b}"
+    HF_HUB_OFFLINE: "1"
+  init: true
+  volumes:
+    - ./data:/workspace/data
+    - ./models:/workspace/models:ro
+    - encoder_cache:/opt/hf
+
+services:
+  encoder:
+    <<: *common
+    build:
+      context: .
+      dockerfile: Dockerfile.research
+      args:
+        PYTHON_VERSION: "3.12"
+    environment:
+      HF_HUB_OFFLINE: "0"
+      ENCODER_NAME: "sentence-transformers/all-MiniLM-L6-v2"
+    command:
+      - python
+      - -c
+      - |
+        import os
+        from sentence_transformers import SentenceTransformer
+        name = os.environ["ENCODER_NAME"]
+        try:
+            model = SentenceTransformer(name, local_files_only=True)
+        except OSError:
+            model = SentenceTransformer(name)
+        print("Encoder ready", model.get_sentence_embedding_dimension())
+  api:
+    <<: *common
+    pull_policy: never
+    depends_on:
+      encoder:
+        condition: service_completed_successfully
+    command: ["python", "-m", "uvicorn", "research_api:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 45s
+  ui:
+    <<: *common
+    pull_policy: never
+    depends_on:
+      encoder:
+        condition: service_completed_successfully
+    command: ["python", "-m", "streamlit", "run", "app/app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
+    ports: ["127.0.0.1:8501:8501"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health',timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 45s
+volumes:
+  encoder_cache:
