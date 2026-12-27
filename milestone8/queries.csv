@@ -1,0 +1,11 @@
+split,query
+dev,How do language models reason through multiple steps?
+dev,Detecting objects in low light images
+dev,How can robots navigate unfamiliar indoor environments?
+dev,Learning from very few labelled examples
+dev,Translating languages with limited training data
+test,Planning actions for autonomous AI agents
+test,Medical image segmentation
+test,How do robots learn to grasp unfamiliar objects?
+test,Forecasting time series under distribution shifts
+test,Detecting hallucinations in generated text

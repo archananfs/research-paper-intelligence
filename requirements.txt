@@ -4,3 +4,13 @@ pytest
 matplotlib
 scikit-learn
 joblib
+scikit-learn
+streamlit
+sentence-transformers
+numpy
+pytest
+pymupdf
+fastapi
+uvicorn
+python-multipart
+httpx

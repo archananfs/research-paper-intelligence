@@ -1,0 +1,30 @@
+
+
+# Research Paper Intelligence | appearance
+[theme.light]
+primaryColor = "#106C65"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F0F5F7"
+textColor = "#172F3D"
+linkColor = "#09655E"
+borderColor = "#CEDBE1"
+chartCategoricalColors = ["#11796F","#3765B0","#8951B3","#B65327","#AC436F"]
+
+[theme.light.sidebar]
+backgroundColor = "#F3F7F9"
+secondaryBackgroundColor = "#E1ECEF"
+textColor = "#193746"
+
+[theme.dark]
+primaryColor = "#148079"
+backgroundColor = "#101B26"
+secondaryBackgroundColor = "#1A2B39"
+textColor = "#E4EDF4"
+linkColor = "#78DECA"
+borderColor = "#3D5263"
+chartCategoricalColors = ["#69D8C1","#91B8FF","#CFACFA","#FFB180","#FF96B9"]
+
+[theme.dark.sidebar]
+backgroundColor = "#0C1620"
+secondaryBackgroundColor = "#1C3040"
+textColor = "#E4EDF4"
