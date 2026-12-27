@@ -1,4 +1,5 @@
 # Research Paper Intelligence
+![CI](https://github.com/archananfs/research-paper-intelligence/actions/workflows/research-ci.yml/badge.svg)
 
 **Discover arXiv papers, compare uploaded PDFs and trace generated answers back to the evidence.** The Streamlit interface and FastAPI backend share Python modules for classification, retrieval and local generation with Ollama.
 

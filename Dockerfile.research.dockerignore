@@ -12,3 +12,6 @@
 !research_api.py
 !docker_client_patch.py
 !requirements.docker.txt
+!.streamlit/
+.streamlit/**
+!.streamlit/config.toml

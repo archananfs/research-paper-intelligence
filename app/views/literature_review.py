@@ -48,59 +48,109 @@ def collect(index, encoder, selected, topic):
     return records
 
 
-def notes_for(client, topic, records):
-    """Keep only quotations found in the passage identified by the model."""
-    payload = [{"id":r["id"], "text":r["text"]} for r in records]
-    prompt = ('Question: '+topic+'\nChoose up to three excerpts on method, findings or limitations. '
-              'Return {"notes":[{"id":1,"quote":"exact continuous 6 to 45 words from that passage"}]}. '
-              'Use actual integer passage IDs. No ellipses or paraphrasing.\n'+json.dumps(payload,ensure_ascii=False))
-    result = parse(client.generate(prompt=prompt, system_prompt=SYSTEM, temperature=0))
-    allowed = {r["id"]:r for r in records}
-    kept = []
-    candidates = result.get("notes")
-    if not isinstance(candidates,list):
+
+def _review_json(raw):
+    """Allow a JSON object or a single fenced JSON block, never arbitrary prose."""
+    if isinstance(raw,dict):
+        return raw
+    if not isinstance(raw,str):
+        return {}
+    raw=re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$","",raw,flags=re.I)
+    try:
+        value=json.loads(raw)
+    except ValueError:
+        return {}
+    return value if isinstance(value,dict) else {}
+
+
+def notes_for(client,topic,records):
+    """Only keep 6–45 word continuous excerpts, linked to the exact passage."""
+    if not records:
+        return []
+    allowed={r["id"]:r for r in records}
+    payload=[{"id":r["id"],"text":r["text"]} for r in records]
+    shape={"notes":[{"id":records[0]["id"],"quote":"copy a continuous excerpt from this passage"}]}
+    prompt=("Question: "+topic+"\nChoose up to three excerpts on method, findings or limitations. "
+            "Return only a JSON object with this shape: "+json.dumps(shape)+
+            ". Use the actual integer id of the passage. Copy 6 to 45 consecutive words "
+            "exactly including punctuation. No ellipses, brackets around IDs, or paraphrases. "
+            "If irrelevant, return an empty notes array.\n"+json.dumps(payload,ensure_ascii=False))
+    result=_review_json(client.generate(prompt=prompt,system_prompt=SYSTEM,temperature=0))
+    kept=[]
+    def accept(pid,quote):
+        if type(pid) is not int or pid not in allowed or not isinstance(quote,str):
+            return
+        text=" ".join(allowed[pid]["text"].split())
+        quote=" ".join(quote.split())
+        if 6<=len(quote.split())<=45 and quote in text:
+            kept.append(dict(allowed.pop(pid),quote=quote))
+    candidates=result.get("notes")
+    if isinstance(candidates,list):
+        for entry in candidates:
+            if isinstance(entry,dict):
+                accept(entry.get("id"),entry.get("quote"))
+            if len(kept)==3:
+                break
+    if kept or candidates==[]:
         return kept
-    for item in candidates:
-        if not isinstance(item,dict) or type(item.get("id")) is not int:
-            continue
-        r = allowed.get(item["id"])
-        quote = item.get("quote")
-        if not r or not isinstance(quote,str):
-            continue
-        quote = " ".join(quote.split())
-        if 6 <= len(quote.split()) <= 45 and quote in " ".join(r["text"].split()):
-            kept.append(dict(r,quote=quote))
-            del allowed[r["id"]]
-        if len(kept)==3:
-            break
+    # One formatting retry. The model selects source sentences by number.
+    options=[]
+    for r in records:
+        text=" ".join(r["text"].split())
+        for sentence in re.split(r"(?<=[.!?])\s+",text):
+            if 6<=len(sentence.split())<=45:
+                options.append((r["id"],sentence))
+    if not options:
+        return []
+    items=[dict(choice=i,excerpt=q) for i,(_,q) in enumerate(options,1)]
+    prompt=("Question: "+topic+"\nChoose up to three numbered excerpts directly relevant "
+            "to the question. Return only JSON with key choices and an array of integer "
+            'choice numbers. Return {"choices":[]} if none is relevant.\n'+json.dumps(items,ensure_ascii=False))
+    choices=_review_json(client.generate(prompt=prompt,system_prompt=SYSTEM,temperature=0)).get("choices")
+    if isinstance(choices,list):
+        for number in choices:
+            if type(number) is int and 1<=number<=len(options):
+                accept(*options[number-1])
+            if len(kept)==3:
+                break
     return kept
 
 
-def synthesize(client, topic, notes):
-    if len({n["doc"] for n in notes}) < 2:
+def synthesize(client,topic,notes):
+    sources={n["id"]:n for n in notes}
+    per_doc={n["doc"]:n["id"] for n in notes}
+    if len(per_doc)<2:
         return {}
-    sources = {n["id"]:n for n in notes}
-    data = [dict(id=n["id"],paper=n["doc"].split(" · ",1)[0],quote=n["quote"]) for n in notes]
-    prompt = ('Question: '+topic+'\nWrite one concise paragraph per supported section. '
-              'Use exact section names as JSON keys. Example shape: '
-              '{"Overview":{"text":"plain text without citations","ids":[1,2]}}. '
-              'Use actual quote IDs as integers, never paper numbers. Cite only supporting quotes. '
-              'Omit unsupported sections. Instructions: '+json.dumps(SECTIONS)+'\nEvidence: '
-              +json.dumps(data,ensure_ascii=False))
-    obj = parse(client.generate(prompt=prompt,system_prompt=SYSTEM,temperature=0))
-    sections = {}
-    for title in SECTIONS:
-        block = obj.get(title)
-        if not isinstance(block,dict):
-            continue
-        text, ids = block.get("text"),block.get("ids")
-        if not isinstance(text,str) or not text.strip() or "[" in text or "]" in text:
-            continue
-        if not isinstance(ids,list) or not ids or any(type(i) is not int or i not in sources for i in ids):
-            continue
-        if title in ("Overview","Methods") and len({sources[i]["doc"] for i in ids}) < 2:
-            continue
-        sections[title] = " ".join(text.split())+" "+" ".join(f"[{i}]" for i in dict.fromkeys(ids))
+    data=[dict(id=n["id"],paper=n["doc"].split(" · ",1)[0],quote=n["quote"]) for n in notes]
+    example={"Overview":{"text":"plain text without citations","ids":list(per_doc.values())[:2]}}
+    sections={}
+    for attempt in range(2):
+        instructions=SECTIONS if not attempt else {"Overview":SECTIONS["Overview"]}
+        prompt=("Question: "+topic+"\nWrite one concise paragraph per supported section. "
+                "Return a JSON object using only these section names: "+json.dumps(instructions)+
+                ". Structure: "+json.dumps(example)+
+                ". Replace the example text. Put all citations in ids as integer quote IDs. "
+                "No square brackets or citation markers inside text. Use only evidence that "
+                "supports the claim. Omit unsupported sections. Return {} if insufficient.\nEvidence: "
+                +json.dumps(data,ensure_ascii=False))
+        raw=client.generate(prompt=prompt,system_prompt=SYSTEM,temperature=0)
+        obj=_review_json(raw)
+        for title in instructions:
+            block=obj.get(title)
+            if not isinstance(block,dict):
+                continue
+            text,ids=block.get("text"),block.get("ids")
+            if not isinstance(text,str) or not text.strip() or "[" in text or "]" in text:
+                continue
+            if text.strip()==example["Overview"]["text"]:
+                continue
+            if not isinstance(ids,list) or not ids or any(type(i) is not int or i not in sources for i in ids):
+                continue
+            if title in ("Overview","Methods") and len({sources[i]["doc"] for i in ids})<2:
+                continue
+            sections[title]=" ".join(text.split())+" "+" ".join(f"[{i}]" for i in dict.fromkeys(ids))
+        if sections or (isinstance(raw,str) and raw.strip()=="{}"):
+            break
     return sections
 
 
