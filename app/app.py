@@ -456,7 +456,12 @@ def main():
             mode="hybrid"
         )
     elif page == "Live Research Updates":
-        live_updates.render(LIVE_DIR, df, get_catalog_directory, json, pd, run_update, st)
+        from src.collection import domain_collector
+        section = st.radio("Update source", ["Recent papers", "Domain collection"], horizontal=True, key="rpi_update_section")
+        if section == "Domain collection":
+            domain_collector.render(st, df)
+        else:
+            live_updates.render(LIVE_DIR, df, get_catalog_directory, json, pd, run_update, st)
 
     # elif page=="AI Research Assistant":
     # research_assistant.render(load_hybrid_engine)
