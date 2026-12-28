@@ -457,8 +457,11 @@ def main():
         )
     elif page == "Live Research Updates":
         from src.collection import domain_collector
-        section = st.radio("Update source", ["Recent papers", "Domain collection"], horizontal=True, key="rpi_update_section")
-        if section == "Domain collection":
+        section = st.radio("Update source", ["Recent papers", "Domain collection", "Scientific text"], horizontal=True, key="rpi_update_section")
+        if section == "Scientific text":
+            from src.shared import scientific_text
+            scientific_text.render(st)
+        elif section == "Domain collection":
             domain_collector.render(st, df)
         else:
             live_updates.render(LIVE_DIR, df, get_catalog_directory, json, pd, run_update, st)
