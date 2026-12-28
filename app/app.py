@@ -401,6 +401,20 @@ def main():
         st.error(f"Unable to read the paper catalog: {exc}")
         return
     from views import saved_papers
+    from src.shared import domains
+    CATEGORY_NAMES.update(domains.LABELS)
+    if page in ("Dashboard", "Explore Papers"):
+        df = domains.browse(st, df)
+        if df.empty:
+            return
+        categories = sorted(df["primary_category"].dropna().unique())
+
+    def browse_dataset():
+        return df.copy()
+
+    if hasattr(load_dataset, "clear"):
+        browse_dataset.clear = load_dataset.clear
+
     if page == "Saved Papers":
         saved_papers.render()
     elif page == "Dashboard":
@@ -419,7 +433,7 @@ def main():
         else:
             about.render(CATEGORY_NAMES, metadata, st)
     elif page == "Explore Papers":
-        explore.render(categories, df, load_dataset, open_recommendations, st)
+        explore.render(categories, df, browse_dataset, open_recommendations, st)
 
     elif page == "AI Semantic Search":
         search_workspace.render(
