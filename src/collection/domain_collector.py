@@ -171,8 +171,24 @@ def render(st,frame):
         st.error(f"Could not complete the collection request. {exc}")
 
 
-def _panel(st,frame):
+def _panel(st, frame):
     import pandas as pd
+    from src.collection import dataset_balance
+
+    collection_mode = st.radio(
+        "Collection mode",
+        [
+            "Manual collection",
+            "Automatic dataset balancing"
+        ],
+        horizontal=True,
+        key="collection_mode_20"
+    )
+
+    if collection_mode == "Automatic dataset balancing":
+        dataset_balance.render(st)
+        return
+
     st.subheader("Collect from arXiv")
     st.caption("Preview by submission date (UTC). Queue selected papers, then open Pending papers to import them into search.")
     rules=domains.registry()

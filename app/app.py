@@ -79,6 +79,8 @@ GROUPS = {
         ("Literature Review", "article")],
     "Project": [("About the Project", "info")]
 }
+from src.classification import model_management
+GROUPS["Model management"] = list(zip(model_management.PAGES, ["model_training","bar_chart","history","check_circle"]))
 
 
 def category_description(category):
@@ -393,6 +395,9 @@ def main():
                        initial_sidebar_state="expanded")
     style()
     page = navigation()
+    if page in model_management.PAGES:
+        model_management.render(st, page)
+        return
     try:
         path = Path(get_paper_metadata())
         df = _read_papers(str(path), path.stat().st_mtime_ns)
@@ -429,7 +434,12 @@ def main():
             st.error(f"Unable to load the classifier: {exc}")
             return
         if page == "Paper Classification":
-            classification.render(category_description, df, metadata, model, pd, st)
+            mode = st.radio("Classifier", ["Primary category", "Multiple categories"], horizontal=True, key="rpi_classifier_mode")
+            if mode == "Multiple categories":
+                from src.classification import multilabel
+                model_management.classify(st)
+            else:
+                classification.render(category_description, df, metadata, model, pd, st)
         else:
             about.render(CATEGORY_NAMES, metadata, st)
     elif page == "Explore Papers":
